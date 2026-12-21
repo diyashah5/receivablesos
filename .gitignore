@@ -1,0 +1,25 @@
+# ----- Python -----
+# Compiled bytecode Python creates automatically
+__pycache__/
+*.pyc
+# Our virtual environment (all installed libraries; anyone can recreate it)
+.venv/
+# Caches written by test and lint tools
+.pytest_cache/
+
+# ----- Secrets and local config: NEVER commit -----
+# .env holds passwords (e.g. the database password)
+.env
+.env.*
+# ...except the example file, which shows the setting NAMES with no real values
+!.env.example
+
+# ----- Benchmark raw output -----
+# Only the summary report (later copied into docs/) gets published
+backend/bench/results/
+
+# ----- Editors and OS -----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
