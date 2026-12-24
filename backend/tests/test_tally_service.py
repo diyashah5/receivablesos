@@ -1,12 +1,9 @@
-import os
 from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
 
-from receivablesos.db.base import Base
 from receivablesos.importers.tally_xml import ParsedReceipt, ParsedTallyFile
 from receivablesos.importers.tally_service import (
     DuplicateTallyImportError,
@@ -14,27 +11,6 @@ from receivablesos.importers.tally_service import (
     import_tally_daybook,
 )
 from receivablesos.models import Customer, ImportFile, TallyReceipt
-
-
-@pytest.fixture
-def db():
-    url = os.environ["TEST_DATABASE_URL"]
-    from sqlalchemy.engine import make_url
-
-    assert make_url(url).database == "receivables_test", (
-        "Refusing to run persistence tests outside receivables_test"
-    )
-
-    engine = create_engine(url)
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-
-    try:
-        with Session(engine) as session:
-            yield session
-    finally:
-        Base.metadata.drop_all(engine)
-        engine.dispose()
 
 
 def make_parsed_file(sha256: str, voucher_no: str = "1"):
