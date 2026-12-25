@@ -10,6 +10,7 @@ from receivablesos.models import (
     ImportFile,
     MatchSuggestion,
     TallyReceipt,
+    ReviewEvent,
 )
 
 
@@ -250,3 +251,107 @@ def test_forced_rerun_supersedes_candidate_that_no_longer_matches(db):
     assert result.suggestions_created == 0
     assert len(suggestions) == 1
     assert suggestions[0].superseded_at is not None
+
+def test_forced_matching_does_not_reactivate_rejected_suggestion(db):
+    setup_match_data(db)
+    db.commit()
+
+    run_matching(db)
+    suggestion = db.scalar(select(MatchSuggestion))
+
+    db.add(
+        ReviewEvent(
+            match_suggestion_id=suggestion.id,
+            event_type="rejected",
+            actor="reviewer",
+            reason="wrong_receipt",
+        )
+    )
+    db.commit()
+
+    result = run_matching(db, force=True)
+
+    suggestions = list(db.scalars(select(MatchSuggestion)))
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 1
+    assert suggestions[0].superseded_at is None
+
+    decision = db.scalar(select(ReviewEvent))
+    assert decision.event_type == "rejected"
+
+
+def test_changed_evidence_allows_new_suggestion_after_rejection(db):
+    transaction, receipt = setup_match_data(db)
+    db.commit()
+
+    run_matching(db)
+    original = db.scalar(select(MatchSuggestion))
+
+    db.add(
+        ReviewEvent(
+            match_suggestion_id=original.id,
+            event_type="rejected",
+            actor="reviewer",
+            reason="wrong_receipt",
+        )
+    )
+    db.commit()
+
+    receipt.voucher_date = date(2026, 7, 11)
+    db.commit()
+
+    result = run_matching(db, force=True)
+
+    suggestions = list(
+        db.scalars(
+            select(MatchSuggestion).order_by(MatchSuggestion.id)
+        )
+    )
+
+    assert result.suggestions_created == 1
+    assert len(suggestions) == 2
+    assert suggestions[0].superseded_at is not None
+    assert suggestions[1].superseded_at is None
+    assert suggestions[0].evidence_hash != suggestions[1].evidence_hash
+
+def test_rejected_suggestion_is_not_reactivated_when_evidence_returns(db):
+    transaction, receipt = setup_match_data(db)
+    db.commit()
+
+    run_matching(db)
+    original = db.scalar(select(MatchSuggestion))
+    original_hash = original.evidence_hash
+
+    db.add(
+        ReviewEvent(
+            match_suggestion_id=original.id,
+            event_type="rejected",
+            actor="reviewer",
+            reason="wrong_receipt",
+        )
+    )
+    db.commit()
+
+    receipt.voucher_date = date(2026, 7, 11)
+    db.commit()
+    run_matching(db, force=True)
+
+    receipt.voucher_date = date(2026, 7, 10)
+    db.commit()
+    result = run_matching(db, force=True)
+
+    suggestions = list(
+        db.scalars(
+            select(MatchSuggestion).order_by(MatchSuggestion.id)
+        )
+    )
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 2
+    assert suggestions[0].evidence_hash == original_hash
+    assert suggestions[0].superseded_at is not None
+    assert suggestions[1].superseded_at is not None
+
+    rejection = db.scalar(select(ReviewEvent))
+    assert rejection.event_type == "rejected"

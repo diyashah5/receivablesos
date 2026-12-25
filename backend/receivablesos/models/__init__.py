@@ -1,3 +1,4 @@
+from receivablesos.models.review_event import ReviewEvent
 from receivablesos.models.import_file import ImportFile
 from receivablesos.models.customer import Customer
 from receivablesos.models.tally_receipt import TallyReceipt
@@ -12,4 +13,5 @@ __all__ = [
     "Invoice",
     "BankTransaction",
     "MatchSuggestion",
+    "ReviewEvent",
 ]

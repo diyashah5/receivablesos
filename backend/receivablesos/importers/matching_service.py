@@ -12,6 +12,7 @@ from receivablesos.importers.matching import (
 from receivablesos.models import (
     BankTransaction,
     MatchSuggestion,
+    ReviewEvent,
     TallyReceipt,
 )
 
@@ -86,6 +87,30 @@ def run_matching(
                 )
             )
 
+            latest_decisions = {}
+            if existing:
+                decision_events = db.scalars(
+                    select(ReviewEvent)
+                    .where(
+                        ReviewEvent.match_suggestion_id.in_(
+                            [item.id for item in existing]
+                        ),
+                        ReviewEvent.event_type.in_(("approved", "rejected")),
+                    )
+                    .order_by(ReviewEvent.id.desc())
+                )
+                for event in decision_events:
+                    latest_decisions.setdefault(
+                        event.match_suggestion_id,
+                        event.event_type,
+                    )
+
+            rejected_suggestion_ids = {
+                suggestion_id
+                for suggestion_id, decision in latest_decisions.items()
+                if decision == "rejected"
+            }
+
             existing_by_key = {
                 (item.tally_receipt_id, item.evidence_hash): item
                 for item in existing
@@ -122,6 +147,10 @@ def run_matching(
                 existing_item = existing_by_key.get(key)
 
                 if existing_item is not None:
+                    # Never reactivate a suggestion that was rejected.
+                    if existing_item.id in rejected_suggestion_ids:
+                        continue
+
                     # Reuse identical historical evidence instead of
                     # violating the database uniqueness constraint.
                     existing_item.status = candidate.status
