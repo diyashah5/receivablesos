@@ -355,3 +355,106 @@ def test_rejected_suggestion_is_not_reactivated_when_evidence_returns(db):
 
     rejection = db.scalar(select(ReviewEvent))
     assert rejection.event_type == "rejected"
+
+
+def test_forced_rerun_with_changed_window_preserves_approval(db):
+    transaction, receipt = setup_match_data(db)
+    db.commit()
+
+    run_matching(db, date_window_days=3)
+    suggestion = db.scalar(select(MatchSuggestion))
+
+    db.add(ReviewEvent(
+        match_suggestion_id=suggestion.id,
+        event_type="approved",
+        actor="reviewer",
+    ))
+    db.commit()
+
+    result = run_matching(db, date_window_days=5, force=True)
+
+    suggestions = list(db.scalars(select(MatchSuggestion)))
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 1
+    assert suggestions[0].superseded_at is None
+    assert db.scalar(select(ReviewEvent)).event_type == "approved"
+
+
+def test_forced_rerun_with_changed_window_does_not_revive_rejected_pair(db):
+    setup_match_data(db)
+    db.commit()
+
+    run_matching(db, date_window_days=3)
+    suggestion = db.scalar(select(MatchSuggestion))
+
+    db.add(ReviewEvent(
+        match_suggestion_id=suggestion.id,
+        event_type="rejected",
+        actor="reviewer",
+        reason="wrong_receipt",
+    ))
+    db.commit()
+
+    result = run_matching(db, date_window_days=5, force=True)
+
+    suggestions = list(db.scalars(select(MatchSuggestion)))
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 1
+    assert suggestions[0].superseded_at is None
+    assert db.scalar(select(ReviewEvent)).event_type == "rejected"
+
+
+def test_forced_rerun_with_changed_financial_evidence_preserves_approval(db):
+    transaction, _ = setup_match_data(db)
+    db.commit()
+
+    run_matching(db)
+    suggestion = db.scalar(select(MatchSuggestion))
+
+    db.add(ReviewEvent(
+        match_suggestion_id=suggestion.id,
+        event_type="approved",
+        actor="reviewer",
+    ))
+    db.commit()
+
+    transaction.txn_date = date(2026, 7, 11)
+    db.commit()
+
+    result = run_matching(db, force=True)
+
+    suggestions = list(db.scalars(select(MatchSuggestion)))
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 1
+    assert suggestions[0].superseded_at is None
+    assert db.scalar(select(ReviewEvent)).event_type == "approved"
+
+
+def test_legacy_rejected_suggestion_is_not_revived_after_hash_change(db):
+    setup_match_data(db)
+    db.commit()
+
+    run_matching(db, date_window_days=3)
+    suggestion = db.scalar(select(MatchSuggestion))
+
+    db.add(ReviewEvent(
+        match_suggestion_id=suggestion.id,
+        event_type="rejected",
+        actor="reviewer",
+        reason="wrong_receipt",
+    ))
+    # Simulate a hash stored by the previous implementation.
+    suggestion.evidence_hash = "legacy_hash_including_date_window"
+    db.commit()
+
+    result = run_matching(db, date_window_days=5, force=True)
+
+    suggestions = list(db.scalars(select(MatchSuggestion)))
+
+    assert result.suggestions_created == 0
+    assert len(suggestions) == 1
+    assert suggestions[0].superseded_at is None
+    assert db.scalar(select(ReviewEvent)).event_type == "rejected"

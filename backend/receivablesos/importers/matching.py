@@ -24,11 +24,16 @@ def _normalise_reference(value: str | None) -> str | None:
     normalised = value.strip().upper()
     return normalised or None
 
-
 def calculate_evidence_hash(evidence: dict) -> str:
+    financial_facts = {
+        key: value
+        for key, value in evidence.items()
+        if key != "date_window_days"
+    }
+
     payload = {
         "rule_version": RULE_VERSION,
-        "evidence": evidence,
+        "evidence": financial_facts,
     }
     canonical = json.dumps(
         payload,
@@ -37,7 +42,6 @@ def calculate_evidence_hash(evidence: dict) -> str:
         ensure_ascii=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
 
 def evaluate_candidates(
     bank_transaction,

@@ -110,11 +110,22 @@ def run_matching(
                 for suggestion_id, decision in latest_decisions.items()
                 if decision == "rejected"
             }
-
-            existing_by_key = {
-                (item.tally_receipt_id, item.evidence_hash): item
+            has_active_approval = any(
+                item.superseded_at is None
+                and latest_decisions.get(item.id) == "approved"
                 for item in existing
-            }
+            )
+
+            if has_active_approval:
+                continue
+
+            existing_by_key = {}
+            for item in existing:
+                key = (
+                    item.tally_receipt_id,
+                    calculate_evidence_hash(item.evidence),
+                )
+                existing_by_key.setdefault(key, []).append(item)
 
             active_by_receipt = {
                 item.tally_receipt_id: item
@@ -134,8 +145,9 @@ def run_matching(
                     continue
 
                 new_hash = calculate_evidence_hash(candidate.evidence)
+                existing_hash = calculate_evidence_hash(item.evidence)
 
-                if item.evidence_hash != new_hash:
+                if existing_hash != new_hash:
                     item.superseded_at = evaluated_at
 
             for candidate in candidates:
@@ -144,12 +156,24 @@ def run_matching(
                 )
                 key = (candidate.tally_receipt_id, evidence_hash)
 
-                existing_item = existing_by_key.get(key)
+                existing_items = existing_by_key.get(key, [])
 
-                if existing_item is not None:
-                    # Never reactivate a suggestion that was rejected.
-                    if existing_item.id in rejected_suggestion_ids:
+                if existing_items:
+                    # Never reuse evidence if any historical version
+                    # with this financial evidence was rejected.
+                    if any(
+                        item.id in rejected_suggestion_ids
+                        for item in existing_items
+                    ):
                         continue
+
+                    existing_item = next(
+                        (
+                            item for item in existing_items
+                            if item.superseded_at is None
+                        ),
+                        existing_items[0],
+                    )
 
                     # Reuse identical historical evidence instead of
                     # violating the database uniqueness constraint.
