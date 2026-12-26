@@ -20,6 +20,8 @@ class TallyPersistenceError(ValueError):
 class TallyImportResult:
     import_file_id: int
     receipts_imported: int
+    receipts_updated: int
+    receipts_unchanged: int
     customers_created: int
 
 
@@ -28,17 +30,17 @@ def import_tally_daybook(
     parsed: ParsedTallyFile,
 ) -> TallyImportResult:
     try:
-        # This service expects a fresh Session with no active transaction.
         with db.begin():
-            existing = db.scalar(
+            existing_file_id = db.scalar(
                 select(ImportFile.id).where(
                     ImportFile.sha256 == parsed.sha256
                 )
             )
 
-            if existing is not None:
+            if existing_file_id is not None:
                 raise DuplicateTallyImportError(
-                    f"This file has already been imported (import ID {existing})."
+                    f"This file has already been imported "
+                    f"(import ID {existing_file_id})."
                 )
 
             import_file = ImportFile(
@@ -52,6 +54,9 @@ def import_tally_daybook(
 
             customer_cache: dict[str, Customer] = {}
             customers_created = 0
+            receipts_imported = 0
+            receipts_updated = 0
+            receipts_unchanged = 0
 
             for receipt in parsed.receipts:
                 ledger_name = receipt.customer_ledger_name
@@ -72,28 +77,67 @@ def import_tally_daybook(
 
                     customer_cache[ledger_name] = customer
 
-                db.add(
-                    TallyReceipt(
-                        customer_id=customer.id,
-                        fy=receipt.fy,
-                        voucher_type=receipt.voucher_type,
-                        voucher_no=receipt.voucher_no,
-                        voucher_date=receipt.voucher_date,
-                        amount=receipt.amount,
-                        instrument_number=receipt.instrument_number,
-                        tally_guid=receipt.tally_guid,
-                        counter_ledger_name=receipt.counter_ledger_name,
-                        is_bank=receipt.is_bank,
-                        import_file_id=import_file.id,
-                        source_row_no=receipt.source_row_no,
+                existing_receipt = db.scalar(
+                    select(TallyReceipt).where(
+                        TallyReceipt.tally_guid == receipt.tally_guid
                     )
                 )
+
+                if existing_receipt is None:
+                    db.add(
+                        TallyReceipt(
+                            customer_id=customer.id,
+                            fy=receipt.fy,
+                            voucher_type=receipt.voucher_type,
+                            voucher_no=receipt.voucher_no,
+                            voucher_date=receipt.voucher_date,
+                            amount=receipt.amount,
+                            instrument_number=receipt.instrument_number,
+                            tally_guid=receipt.tally_guid,
+                            counter_ledger_name=receipt.counter_ledger_name,
+                            is_bank=receipt.is_bank,
+                            import_file_id=import_file.id,
+                            source_row_no=receipt.source_row_no,
+                        )
+                    )
+                    receipts_imported += 1
+                    continue
+
+                # Financial and party details must not silently change.
+                unchanged_facts = (
+                    existing_receipt.customer_id == customer.id
+                    and existing_receipt.fy == receipt.fy
+                    and existing_receipt.voucher_type == receipt.voucher_type
+                    and existing_receipt.voucher_date == receipt.voucher_date
+                    and existing_receipt.amount == receipt.amount
+                    and existing_receipt.instrument_number == receipt.instrument_number
+                    and existing_receipt.counter_ledger_name
+                    == receipt.counter_ledger_name
+                    and existing_receipt.is_bank == receipt.is_bank
+                )
+
+                if not unchanged_facts:
+                    raise TallyPersistenceError(
+                        f"Tally GUID {receipt.tally_guid!r} already exists "
+                        "with different financial or party details. "
+                        "No records were imported."
+                    )
+
+                if existing_receipt.voucher_no != receipt.voucher_no:
+                    existing_receipt.voucher_no = receipt.voucher_no
+                    existing_receipt.import_file_id = import_file.id
+                    existing_receipt.source_row_no = receipt.source_row_no
+                    receipts_updated += 1
+                else:
+                    receipts_unchanged += 1
 
             db.flush()
 
             return TallyImportResult(
                 import_file_id=import_file.id,
-                receipts_imported=len(parsed.receipts),
+                receipts_imported=receipts_imported,
+                receipts_updated=receipts_updated,
+                receipts_unchanged=receipts_unchanged,
                 customers_created=customers_created,
             )
 

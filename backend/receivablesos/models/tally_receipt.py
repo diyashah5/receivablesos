@@ -26,6 +26,10 @@ class TallyReceipt(Base):
             "voucher_no",
             name="uq_tally_receipt_voucher_identity",
         ),
+        UniqueConstraint(
+            "tally_guid",
+            name="uq_tally_receipt_tally_guid",
+        ),
         CheckConstraint("amount > 0", name="ck_tally_receipt_amount_positive"),
         CheckConstraint("fy >= 2000", name="ck_tally_receipt_fy_valid"),
     )

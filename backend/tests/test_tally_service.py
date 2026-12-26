@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -13,7 +14,13 @@ from receivablesos.importers.tally_service import (
 from receivablesos.models import Customer, ImportFile, TallyReceipt
 
 
-def make_parsed_file(sha256: str, voucher_no: str = "1"):
+def make_parsed_file(
+    sha256: str,
+    voucher_no: str = "1",
+    guid_overrides: dict[str, str] | None = None,
+):
+    guid_overrides = guid_overrides or {}
+
     receipts = (
         ParsedReceipt(
             source_row_no=1,
@@ -23,7 +30,7 @@ def make_parsed_file(sha256: str, voucher_no: str = "1"):
             voucher_date=date(2026, 7, 10),
             customer_ledger_name="Customer A",
             amount=Decimal("5000.00"),
-            tally_guid=f"guid-{voucher_no}",
+            tally_guid=guid_overrides.get(voucher_no, f"guid-{voucher_no}"),
             counter_ledger_name="Demo Bank",
             is_bank=True,
             instrument_number="100001",
@@ -36,7 +43,10 @@ def make_parsed_file(sha256: str, voucher_no: str = "1"):
             voucher_date=date(2026, 7, 11),
             customer_ledger_name="Customer A",
             amount=Decimal("1000.00"),
-            tally_guid=f"guid-{int(voucher_no) + 1}",
+            tally_guid=guid_overrides.get(
+                str(int(voucher_no) + 1),
+                f"guid-{int(voucher_no) + 1}",
+            ),
             counter_ledger_name="Cash",
             is_bank=False,
             instrument_number=None,
@@ -85,9 +95,67 @@ def test_duplicate_file_is_rejected_without_changes(db):
     assert count(db, TallyReceipt) == 2
 
 
-def test_duplicate_voucher_rolls_back_entire_import(db):
-    first = make_parsed_file("c" * 64, "1")
-    conflicting = make_parsed_file("d" * 64, "1")
+def test_overlapping_import_skips_unchanged_receipts(db):
+    first = make_parsed_file("c" * 64)
+    overlapping = make_parsed_file("d" * 64)
+
+    import_tally_daybook(db, first)
+    result = import_tally_daybook(db, overlapping)
+
+    assert result.receipts_imported == 0
+    assert result.receipts_updated == 0
+    assert result.receipts_unchanged == 2
+    assert count(db, ImportFile) == 2
+    assert count(db, TallyReceipt) == 2
+
+
+def test_renumbered_voucher_updates_existing_receipt(db):
+    first = make_parsed_file("e" * 64)
+    original_receipt = first.receipts[0]
+
+    import_tally_daybook(db, first)
+    original_id = db.scalar(
+        select(TallyReceipt.id).where(
+            TallyReceipt.tally_guid == original_receipt.tally_guid
+        )
+    )
+
+    db.commit()  # Commit to ensure the original receipt is persisted before the update
+
+    renumbered_receipt = replace(
+        original_receipt,
+        voucher_no="10",
+        source_row_no=5,
+    )
+    second = ParsedTallyFile(
+        sha256="f" * 64,
+        original_name="renumbered-daybook.xml",
+        receipts=(renumbered_receipt, first.receipts[1]),
+        voucher_count=2,
+    )
+
+    result = import_tally_daybook(db, second)
+
+    updated = db.scalar(
+        select(TallyReceipt).where(
+            TallyReceipt.tally_guid == original_receipt.tally_guid
+        )
+    )
+
+    assert result.receipts_imported == 0
+    assert result.receipts_updated == 1
+    assert result.receipts_unchanged == 1
+    assert updated.id == original_id
+    assert updated.voucher_no == "10"
+    assert count(db, TallyReceipt) == 2
+
+
+def test_same_voucher_number_with_different_guid_rolls_back(db):
+    first = make_parsed_file("1" * 64)
+    conflicting = make_parsed_file(
+        "2" * 64,
+        guid_overrides={"1": "different-guid"},
+    )
 
     import_tally_daybook(db, first)
 
@@ -96,4 +164,26 @@ def test_duplicate_voucher_rolls_back_entire_import(db):
 
     assert count(db, ImportFile) == 1
     assert count(db, Customer) == 1
+    assert count(db, TallyReceipt) == 2
+
+
+def test_same_guid_with_changed_amount_rolls_back(db):
+    first = make_parsed_file("3" * 64)
+    import_tally_daybook(db, first)
+
+    changed_receipt = replace(
+        first.receipts[0],
+        amount=Decimal("6000.00"),
+    )
+    conflicting = ParsedTallyFile(
+        sha256="4" * 64,
+        original_name="changed-amount.xml",
+        receipts=(changed_receipt, first.receipts[1]),
+        voucher_count=2,
+    )
+
+    with pytest.raises(TallyPersistenceError):
+        import_tally_daybook(db, conflicting)
+
+    assert count(db, ImportFile) == 1
     assert count(db, TallyReceipt) == 2
