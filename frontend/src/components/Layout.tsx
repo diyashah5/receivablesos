@@ -14,7 +14,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "System health", to: "/health", icon: Activity },
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Imports", to: "/imports", icon: FileUp },
-  { label: "Reconciliation", icon: ListChecks },
+  { label: "Reconciliation", to: "/reconciliation", icon: ListChecks },
   { label: "Audit history", icon: History },
 ];
 

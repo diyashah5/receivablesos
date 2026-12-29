@@ -3,10 +3,12 @@ from sqlalchemy import text
 
 from receivablesos.db.session import engine
 from receivablesos.api.imports import router as imports_router
+from receivablesos.api.investigation import router as investigation_router  # NEW
 from receivablesos.api.matching import router as matching_router
 
 app = FastAPI(title="ReceivablesOS")
 app.include_router(imports_router)
+app.include_router(investigation_router)  # NEW
 app.include_router(matching_router)
 
 
