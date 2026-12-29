@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play } from "lucide-react";
 import { getInvestigationQueue } from "../api/investigation";
-import type { InvestigationStatus } from "../api/investigation";
+import type { InvestigationItem, InvestigationStatus } from "../api/investigation";
 import { runMatching } from "../api/matching";
 import StatusBadge from "../components/StatusBadge";
+import CandidateCard from "../components/CandidateCard";
 import { formatAmount, formatDate } from "../lib/format";
 
 // Labels and colours for the statuses the backend returns. The status
@@ -30,6 +31,7 @@ export default function ReconciliationPage() {
   const [includeResolved, setIncludeResolved] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const queue = useQuery({
     queryKey: ["investigation", includeResolved],
@@ -146,7 +148,11 @@ export default function ReconciliationPage() {
                   tone: "pending" as const,
                 };
                 return (
-                  <tr key={t.id}>
+                  <tr
+                    key={t.id}
+                    onClick={() => setSelectedId(t.id)}
+                    className={`cursor-pointer hover:bg-slate-50 ${selectedId === t.id ? "bg-blue-50" : ""}`}
+                  >
                     <td className="px-4 py-2 whitespace-nowrap">
                       {formatDate(t.txn_date)}
                     </td>
@@ -170,10 +176,63 @@ export default function ReconciliationPage() {
           </table>
         )}
       </div>
+      {selectedId !== null && (
+        <Detail
+          item={queue.data?.find((i) => i.transaction.id === selectedId)}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
+
       <p className="text-xs text-slate-500">
-        Only bank credits are listed. "Suggested" means the system found a
+        Click a row to see its candidates and evidence. Only bank credits are listed. "Suggested" means the system found a
         possible match; nothing is approved until a person approves it.
       </p>
     </div>
+  );
+}
+
+// Detail of one bank credit: its candidate receipts, from the same backend
+// response as the table (no extra calculation).
+function Detail({
+  item,
+  onClose,
+}: {
+  item: InvestigationItem | undefined;
+  onClose: () => void;
+}) {
+  if (!item) {
+    return (
+      <p className="rounded-md bg-slate-100 p-3 text-sm">
+        This credit is no longer in the list (it may now be approved: tick
+        "Show approved").{" "}
+        <button type="button" onClick={onClose} className="underline">Close</button>
+      </p>
+    );
+  }
+  const { transaction, status, candidates } = item;
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">
+          Bank credit {formatAmount(transaction.amount)} · {formatDate(transaction.txn_date)} · {transaction.narration}
+        </h2>
+        <button type="button" onClick={onClose} className="text-sm underline">Close</button>
+      </div>
+      {candidates.length === 0 && (
+        <p className="rounded-md bg-slate-100 p-3 text-sm">
+          {status === "not_evaluated"
+            ? "Matching has not run for this credit yet."
+            : "No candidate Tally receipt. This payment may be missing in Tally and needs investigation."}
+        </p>
+      )}
+      {candidates.map((candidate) => (
+        <CandidateCard
+          key={candidate.suggestion.id}
+          transaction={transaction}
+          candidate={candidate}
+          creditApproved={status === "approved"}
+        />
+      ))}
+    </section>
   );
 }

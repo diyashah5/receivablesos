@@ -22,13 +22,16 @@ async function toApiError(response: Response): Promise<ApiError> {
   let message = `Request failed (HTTP ${response.status}).`;
   try {
     const body: unknown = await response.json();
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      "detail" in body &&
-      typeof (body as { detail: unknown }).detail === "string"
-    ) {
-      message = (body as { detail: string }).detail;
+    const detail =
+      typeof body === "object" && body !== null && "detail" in body
+        ? (body as { detail: unknown }).detail
+        : undefined;
+    if (typeof detail === "string") {
+      message = detail;
+    } else if (Array.isArray(detail) && detail.length > 0) {
+      // FastAPI request-validation errors (422): a list of {msg, ...}.
+      const first = detail[0] as { msg?: unknown };
+      if (typeof first?.msg === "string") message = first.msg;
     }
   } catch {
     // Body was not JSON: keep the generic message.
@@ -48,6 +51,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "Cannot reach the ReceivablesOS backend.");
   }
 
+  if (response.status === 502 || response.status === 504) {
+    // The Vite proxy answers 502/504 when FastAPI is not running.
+    throw new ApiError(response.status, "The ReceivablesOS backend is not running.");
+  }
   if (!response.ok) {
     throw await toApiError(response);
   }
