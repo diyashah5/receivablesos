@@ -49,6 +49,13 @@ class ReviewEvent(Base):
         ForeignKey("match_suggestion.id"),
         nullable=False,
     )
+
+    bank_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bank_transaction.id"),
+    )
+    tally_receipt_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tally_receipt.id"),
+    )
     event_type: Mapped[str] = mapped_column(String(20), nullable=False)
     actor: Mapped[str] = mapped_column(String(255), nullable=False)
     reason: Mapped[str | None] = mapped_column(String(30))

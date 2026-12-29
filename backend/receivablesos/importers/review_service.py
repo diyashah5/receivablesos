@@ -60,6 +60,8 @@ def _record_event(
     event_type: str,
     reason: str | None = None,
     note: str | None = None,
+    bank_transaction_id: int | None = None,
+    tally_receipt_id: int | None = None,
 ) -> int:
     actor = actor.strip()
     if not actor:
@@ -71,6 +73,8 @@ def _record_event(
         actor=actor,
         reason=reason,
         note=note.strip() if note else None,
+        bank_transaction_id=bank_transaction_id,
+        tally_receipt_id=tally_receipt_id,
     )
     db.add(event)
     db.flush()
@@ -147,6 +151,8 @@ def approve_match(
             suggestion_id,
             actor,
             "approved",
+            bank_transaction_id=suggestion.bank_transaction_id,
+            tally_receipt_id=suggestion.tally_receipt_id,
         )
 
 

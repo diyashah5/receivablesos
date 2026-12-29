@@ -104,6 +104,8 @@ def test_approve_match_records_event(db):
     assert events[0].event_type == "approved"
     assert events[0].actor == "reviewer@example.com"
     assert events[0].reason is None
+    assert events[0].bank_transaction_id is not None
+    assert events[0].tally_receipt_id is not None
 
 
 def test_reject_match_records_reason_and_note(db):
