@@ -103,3 +103,98 @@ def test_duplicate_source_row_rolls_back_entire_import(db):
 
     assert count(db, ImportFile) == 0
     assert count(db, BankTransaction) == 0
+
+def test_overlapping_statement_skips_duplicate_transaction(db):
+    from dataclasses import replace
+
+    first_file = make_parsed_file("a" * 64)
+    import_bank_csv(db, first_file)
+
+    duplicate_credit = first_file.transactions[0]
+
+    second_file = ParsedBankFile(
+        sha256="c" * 64,
+        original_name="overlapping-bank.csv",
+        transactions=(replace(duplicate_credit, source_row_no=1),),
+    )
+
+    result = import_bank_csv(db, second_file)
+
+    assert result.transactions_imported == 0
+    assert result.transactions_skipped == 1
+    assert count(db, ImportFile) == 2
+    assert count(db, BankTransaction) == 2
+
+def test_same_amount_and_date_with_different_references_are_preserved(db):
+    from dataclasses import replace
+
+    first_file = make_parsed_file("e" * 64)
+    import_bank_csv(db, first_file)
+
+    second_transaction = replace(
+        first_file.transactions[0],
+        source_row_no=1,
+        bank_ref="UTR999",
+    )
+
+    second_file = ParsedBankFile(
+        sha256="f" * 64,
+        original_name="second-bank.csv",
+        transactions=(second_transaction,),
+    )
+
+    result = import_bank_csv(db, second_file)
+
+    assert result.transactions_imported == 1
+    assert result.transactions_skipped == 0
+    assert count(db, BankTransaction) == 3
+
+def test_same_amount_and_date_without_references_are_preserved(db):
+    from dataclasses import replace
+
+    first_file = make_parsed_file("1" * 64)
+    transaction_without_ref = replace(
+        first_file.transactions[0],
+        bank_ref=None,
+    )
+    first_file = replace(
+        first_file,
+        transactions=(transaction_without_ref,),
+    )
+
+    import_bank_csv(db, first_file)
+
+    second_file = ParsedBankFile(
+        sha256="2" * 64,
+        original_name="second-bank.csv",
+        transactions=(
+            replace(transaction_without_ref, source_row_no=1),
+        ),
+    )
+
+    result = import_bank_csv(db, second_file)
+
+    assert result.transactions_imported == 1
+    assert result.transactions_skipped == 0
+    assert count(db, BankTransaction) == 2
+
+def test_duplicate_transactions_within_same_file_are_skipped(db):
+    from dataclasses import replace
+
+    first_file = make_parsed_file("3" * 64)
+    duplicate_credit = first_file.transactions[0]
+
+    parsed_file = replace(
+        first_file,
+        transactions=(
+            duplicate_credit,
+            replace(duplicate_credit, source_row_no=3),
+        ),
+    )
+
+    result = import_bank_csv(db, parsed_file)
+
+    assert result.transactions_imported == 1
+    assert result.transactions_skipped == 1
+    assert count(db, BankTransaction) == 1
+    assert count(db, ImportFile) == 1

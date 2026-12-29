@@ -20,6 +20,7 @@ class BankPersistenceError(ValueError):
 class BankImportResult:
     import_file_id: int
     transactions_imported: int
+    transactions_skipped: int
 
 
 def import_bank_csv(
@@ -50,7 +51,50 @@ def import_bank_csv(
             db.add(import_file)
             db.flush()
 
+            imported_count = 0
+            skipped_count = 0
+            seen_transaction_keys = set()
+
             for transaction in parsed.transactions:
+                normalised_ref = (
+                    transaction.bank_ref.strip().upper()
+                    if transaction.bank_ref and transaction.bank_ref.strip()
+                    else None
+                )
+
+                if normalised_ref:
+                    transaction_key = (
+                        transaction.txn_date,
+                        transaction.amount,
+                        transaction.direction,
+                        normalised_ref,
+                    )
+
+                    if transaction_key in seen_transaction_keys:
+                        skipped_count += 1
+                        continue
+
+                    seen_transaction_keys.add(transaction_key)
+
+                is_duplicate = False
+
+                if normalised_ref:
+                    existing_transaction = db.scalar(
+                        select(BankTransaction.id).where(
+                            BankTransaction.txn_date == transaction.txn_date,
+                            BankTransaction.amount == transaction.amount,
+                            BankTransaction.direction == transaction.direction,
+                            BankTransaction.bank_ref == normalised_ref,
+                        )
+                    )
+
+                    if existing_transaction is not None:
+                        is_duplicate = True
+
+                if is_duplicate:
+                    skipped_count += 1
+                    continue
+
                 db.add(
                     BankTransaction(
                         import_file_id=import_file.id,
@@ -59,17 +103,19 @@ def import_bank_csv(
                         amount=transaction.amount,
                         direction=transaction.direction,
                         narration_raw=transaction.narration_raw,
-                        bank_ref=transaction.bank_ref,
+                        bank_ref=normalised_ref,
                         balance=transaction.balance,
                         parse_status="ok",
                     )
                 )
+                imported_count += 1
 
             db.flush()
 
             return BankImportResult(
                 import_file_id=import_file.id,
-                transactions_imported=len(parsed.transactions),
+                transactions_imported=imported_count,
+                transactions_skipped=skipped_count,
             )
 
     except IntegrityError as exc:
