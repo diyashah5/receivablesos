@@ -228,6 +228,14 @@ def parse_tally_daybook(path: str | Path) -> ParsedTallyFile:
 
         if voucher_type != "Receipt":
             continue
+        is_cancelled = _direct_text(voucher, "ISCANCELLED")
+        is_optional = _direct_text(voucher, "ISOPTIONAL")
+
+        if is_cancelled and is_cancelled.casefold() == "yes":
+            continue
+
+        if is_optional and is_optional.casefold() == "yes":
+            continue
 
         receipt = _parse_receipt(voucher, source_row_no)
         identity = (receipt.fy, receipt.voucher_type, receipt.voucher_no)

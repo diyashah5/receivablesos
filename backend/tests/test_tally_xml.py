@@ -185,3 +185,26 @@ def test_hash_uses_original_unmodified_bytes(tmp_path):
 
     assert result.sha256 == hashlib.sha256(original_bytes).hexdigest()
     assert path.read_bytes() == original_bytes
+
+def test_cancelled_receipt_is_ignored(tmp_path):
+    voucher = receipt_voucher().replace(
+        "<VOUCHERNUMBER>1</VOUCHERNUMBER>",
+        "<VOUCHERNUMBER>1</VOUCHERNUMBER><ISCANCELLED>Yes</ISCANCELLED>",
+    )
+    path = write_xml(tmp_path, voucher)
+
+    result = parse_tally_daybook(path)
+
+    assert result.receipts == ()
+
+
+def test_optional_receipt_is_ignored(tmp_path):
+    voucher = receipt_voucher().replace(
+        "<VOUCHERNUMBER>1</VOUCHERNUMBER>",
+        "<VOUCHERNUMBER>1</VOUCHERNUMBER><ISOPTIONAL>Yes</ISOPTIONAL>",
+    )
+    path = write_xml(tmp_path, voucher)
+
+    result = parse_tally_daybook(path)
+
+    assert result.receipts == ()
