@@ -5,7 +5,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from receivablesos.importers.tally_xml import ParsedTallyFile
+from receivablesos.importers.investigation_service import (
+    list_investigation_queue,
+)
 from receivablesos.models import Customer, ImportFile, TallyReceipt
+
 
 
 class DuplicateTallyImportError(ValueError):
@@ -57,6 +61,7 @@ def import_tally_daybook(
             receipts_imported = 0
             receipts_updated = 0
             receipts_unchanged = 0
+            bank_receipt_imported = False
 
             for receipt in parsed.receipts:
                 ledger_name = receipt.customer_ledger_name
@@ -101,6 +106,8 @@ def import_tally_daybook(
                         )
                     )
                     receipts_imported += 1
+                    if receipt.is_bank:
+                        bank_receipt_imported = True
                     continue
 
                 # Financial and party details must not silently change.
@@ -132,6 +139,19 @@ def import_tally_daybook(
                     receipts_unchanged += 1
 
             db.flush()
+
+            if bank_receipt_imported:
+                queue = list_investigation_queue(db)
+
+                for item in queue:
+                    transaction = item["transaction"]
+
+                    if (
+                        item["status"] == "unmatched"
+                        and transaction.parse_status == "ok"
+                        and transaction.last_matched_at is not None
+                    ):
+                        transaction.last_matched_at = None
 
             return TallyImportResult(
                 import_file_id=import_file.id,

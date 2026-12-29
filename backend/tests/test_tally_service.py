@@ -75,7 +75,6 @@ def test_successful_import_reuses_customer(db):
     assert count(db, ImportFile) == 1
     assert count(db, Customer) == 1
     assert count(db, TallyReceipt) == 2
-
     receipts = db.scalars(select(TallyReceipt).order_by(TallyReceipt.voucher_no)).all()
     assert receipts[0].is_bank is True
     assert receipts[0].instrument_number == "100001"
@@ -187,3 +186,46 @@ def test_same_guid_with_changed_amount_rolls_back(db):
 
     assert count(db, ImportFile) == 1
     assert count(db, TallyReceipt) == 2
+
+    
+def test_new_bank_receipt_makes_unmatched_credit_eligible_again(db):
+    from receivablesos.importers.matching_service import run_matching
+    from receivablesos.models import BankTransaction, MatchSuggestion
+
+    bank_file = ImportFile(
+        file_kind="bank_csv",
+        original_name="bank.csv",
+        sha256="9" * 64,
+        row_count=1,
+    )
+    db.add(bank_file)
+    db.flush()
+    db.commit()
+
+    transaction = BankTransaction(
+        import_file_id=bank_file.id,
+        source_row_no=1,
+        txn_date=date(2026, 7, 10),
+        amount=Decimal("5000.00"),
+        direction="credit",
+        narration_raw="Customer A 100001",
+        bank_ref="100001",
+        parse_status="ok",
+    )
+    db.add(transaction)
+    db.flush()
+    db.commit()
+
+    first_run = run_matching(db)
+    assert first_run.transactions_evaluated == 1
+    assert transaction.last_matched_at is not None
+    db.commit()
+
+    import_tally_daybook(db, make_parsed_file("7" * 64))
+
+    assert transaction.last_matched_at is None
+    db.commit()
+    second_run = run_matching(db)
+
+    assert second_run.transactions_evaluated == 1
+    assert len(list(db.scalars(select(MatchSuggestion)))) == 1
