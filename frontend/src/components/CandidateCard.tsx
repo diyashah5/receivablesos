@@ -61,6 +61,7 @@ export default function CandidateCard({ transaction, candidate, creditApproved }
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ["investigation"] });
     void queryClient.invalidateQueries({ queryKey: ["history", suggestion.id] });
+    void queryClient.invalidateQueries({ queryKey: ["review-events"] });
     setMode("idle");
     setReason("");
     setNote("");

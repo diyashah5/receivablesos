@@ -15,7 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Imports", to: "/imports", icon: FileUp },
   { label: "Reconciliation", to: "/reconciliation", icon: ListChecks },
-  { label: "Audit history", icon: History },
+  { label: "Audit history", to: "/audit", icon: History },
 ];
 
 export default function Layout() {
