@@ -65,3 +65,12 @@ export function apiPost<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
 }
+
+// Upload one file as multipart/form-data under the field name "file",
+// which is what the FastAPI UploadFile endpoints expect. The browser sets
+// the Content-Type (with the multipart boundary) itself.
+export function apiUpload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  return request<T>(path, { method: "POST", body: form });
+}

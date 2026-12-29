@@ -13,7 +13,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "System health", to: "/health", icon: Activity },
   { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Imports", icon: FileUp },
+  { label: "Imports", to: "/imports", icon: FileUp },
   { label: "Reconciliation", icon: ListChecks },
   { label: "Audit history", icon: History },
 ];
