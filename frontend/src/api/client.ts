@@ -1,0 +1,67 @@
+// Central API client. Every backend call goes through apiGet/apiPost so
+// that the base URL, JSON handling and error messages live in one place.
+
+// Requests go to /api/... on the Vite dev server, which forwards them
+// to FastAPI (see vite.config.ts).
+const API_BASE = "/api";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+// Turn a failed response into a short, user-safe message. FastAPI puts
+// its message in "detail"; anything else gets a generic message so that
+// internal errors or stack traces are never shown to the user.
+async function toApiError(response: Response): Promise<ApiError> {
+  let message = `Request failed (HTTP ${response.status}).`;
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "detail" in body &&
+      typeof (body as { detail: unknown }).detail === "string"
+    ) {
+      message = (body as { detail: string }).detail;
+    }
+  } catch {
+    // Body was not JSON: keep the generic message.
+  }
+  return new ApiError(response.status, message);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { Accept: "application/json", ...init?.headers },
+    });
+  } catch {
+    // Network failure: backend not running or proxy unreachable.
+    throw new ApiError(0, "Cannot reach the ReceivablesOS backend.");
+  }
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  return (await response.json()) as T;
+}
+
+export function apiGet<T>(path: string): Promise<T> {
+  return request<T>(path);
+}
+
+export function apiPost<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
